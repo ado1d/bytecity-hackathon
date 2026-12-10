@@ -54,6 +54,9 @@ class CompiledRule:
     enabled: bool = True
     #: The keywords this rule reads.
     keywords: set[str] = field(default_factory=set)
+    #: The same keywords, in the order the rule reads them. The response's
+    #: facts object is written in this order, so it reads like the rule.
+    keyword_order: list[str] = field(default_factory=list)
     #: Where this rule came from: "deterministic", "llm" or "merged".
     source: str = "deterministic"
 
@@ -109,6 +112,25 @@ class CompiledRuleset:
         """
         return {k for k in self.read_set() if not k.startswith("event.")}
 
+    def echo_order(self) -> list[str]:
+        """The echoed keywords, in the order the rules read them.
+
+        The rules are visited in evaluation order, and each rule reads its
+        keywords in the order they appear in its condition. The response's
+        facts object follows that order, so it reads like the rules that
+        produced it.
+        """
+        out: list[str] = []
+        for rule in self.ordered_rules():
+            if not rule.enabled:
+                continue
+            for keyword in rule.keyword_order or sorted(rule.keywords):
+                if keyword.startswith("event."):
+                    continue
+                if keyword not in out:
+                    out.append(keyword)
+        return out
+
 
 def _content_hash(ruleset: dict[str, Any]) -> str:
     """A stable hash of a ruleset's content.
@@ -152,6 +174,28 @@ def _walk_keywords(node: Any, into: set[str]) -> None:
         _walk_keywords(node["not"], into)
 
 
+def _keyword_order(tree: dict[str, Any]) -> list[str]:
+    """The keywords a condition tree reads, in the order it reads them."""
+    out: list[str] = []
+
+    def walk(node: Any) -> None:
+        if not isinstance(node, dict):
+            return
+        if "fact" in node:
+            fact = node.get("fact")
+            if isinstance(fact, str) and fact not in out:
+                out.append(fact)
+            return
+        for key in ("all", "any"):
+            for child in node.get(key) or []:
+                walk(child)
+        if "not" in node:
+            walk(node["not"])
+
+    walk(tree)
+    return out
+
+
 def compile_rule(
     rule_id: str,
     text: str,
@@ -191,6 +235,7 @@ def compile_rule(
         stop=outcome.stop,
         enabled=enabled,
         keywords=keywords,
+        keyword_order=_keyword_order(tree),
         source="deterministic",
     )
 
@@ -355,7 +400,9 @@ async def compile_rule_async(
                     reason=llm_then.get("reason", rule.reason),
                     freeze=bool(llm_then.get("freeze", rule.freeze)),
                     stop=bool(verdict.rule.get("stop", rule.stop)),
+                    enabled=enabled,
                     keywords=keywords,
+                    keyword_order=_keyword_order(merged),
                     source="merged",
                 )
             else:

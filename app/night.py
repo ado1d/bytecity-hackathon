@@ -136,6 +136,13 @@ class Night:
             return set()
         return self.ruleset.echo_set()
 
+    def echo_order(self) -> list[str]:
+        """The keywords that go into the response's ``facts`` object, in
+        the order the live rules read them."""
+        if self.ruleset is None:
+            return []
+        return self.ruleset.echo_order()
+
     def _night_state(self) -> NightState:
         """The view of the night that the facts engine reads."""
         return NightState(
@@ -290,10 +297,12 @@ class Night:
             if self.ruleset is not None
             else None
         )
+        # The facts are written in the order the live rules read them, so
+        # the object reads like the rules that produced it.
         facts = {
-            key: value
-            for key, value in computed.items()
-            if key in self.echo_set()
+            key: computed.get(key)
+            for key in self.echo_order()
+            if key in computed
         }
 
         if result is None:

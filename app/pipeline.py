@@ -110,18 +110,24 @@ def explain(
     Not scored (Problem Statement 8.2), but it must be faithful to the
     rules and facts that produced it.
     """
+    parts = [decision]
     if matched_rules:
-        head = f"{decision} by {', '.join(matched_rules)}"
-    else:
-        head = decision
-    parts = [head]
+        parts.append(" by " + ", ".join(matched_rules))
+    head = "".join(parts)
     if reasons and list(reasons) != ["NONE"]:
-        parts.append("(" + ", ".join(reasons) + ")")
+        head += " (" + ", ".join(reasons) + ")"
     if facts:
-        shown = [f"{k}={v}" for k, v in facts.items() if v is not None]
+        shown = [f"{k}={_show(v)}" for k, v in facts.items() if v is not None]
         if shown:
-            parts.append("facts: " + ", ".join(shown))
-    return "; ".join(parts) + "."
+            head += "; facts: " + ", ".join(shown)
+    return head + "."
+
+
+def _show(value: Any) -> str:
+    """A fact value as it is written in the facts object."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
 
 
 def apply_money_out(
