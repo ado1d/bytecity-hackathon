@@ -1,0 +1,41 @@
+# Night Watch on Fly.io.
+#
+# The grader runs for 48 hours after the lock. Two things matter for that:
+# the machine must never stop, and the in-memory state of a night must
+# never be lost -- so min_machines_running is 1 and there is no swap.
+
+app = "bytecity-night-watch"
+primary_region = "syd"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8080"
+  LOG_LEVEL = "info"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # The grader polls /health until it answers, so the machine must come
+  # back on its own the moment a request arrives.
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 1
+  # Every night is answered inside 8 seconds, but a gap wait plus an LLM
+  # compile can take a while, so leave the limit generous.
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 200
+    hard_limit = 250
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"
+
+[checks]
+  [checks.health]
+    grace_period = "10s"
+    interval = "15s"
+    method = "GET"
+    timeout = "3s"
