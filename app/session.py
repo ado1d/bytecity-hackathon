@@ -80,6 +80,8 @@ class Session:
 
     #: set once SESSION_START has been accepted
     started: bool = False
+    #: The night's ledger, history and live ruleset.
+    night: Any = None
     #: the event handled for a given seq, once processed
     processed_events: dict[int, dict[str, Any]] = field(default_factory=dict)
 
@@ -255,21 +257,34 @@ class Session:
     # -------------------------------------------------------------- processing
 
     async def process(self, event: dict[str, Any]) -> tuple[int, bytes]:
-        """Handle one event. Overridden by the night pipeline.
+        """Handle one event.
 
-        The default implementation is the plain ACK for every non-money event
-        (Problem Statement 8.2). Money events are handled by app.pipeline.
+        The work happens in app.night, which owns the night's ledger,
+        history and live ruleset. This method is the seam: the session
+        worker is the single writer, so the night is updated without any
+        locking.
         """
-        body = json.dumps(
-            {
-                "decision": "ACK",
-                "reason_codes": ["NONE"],
-                "matched_rules": [],
-                "actions": [],
-            },
-            separators=(",", ":"),
-        )
-        return 200, body.encode()
+        from .night import Night
+
+        if self.night is None:
+            self.night = Night(self.session_id)
+
+        event_type = event.get("type")
+        seq = event.get("seq")
+
+        if event_type == "SESSION_START":
+            config = event.get("config")
+            if isinstance(config, dict):
+                self.night.start(config)
+            status, body = self.night.decide(event, seq)
+        else:
+            status, body = self.night.decide(event, seq)
+
+        # The night records the event in its own history once it has been
+        # answered (app.night.Night.decide). A rejected event (400) never
+        # gets there, and a duplicate never reaches this method twice
+        # (Rule Language 1.6, item 1).
+        return status, body
 
     async def close(self) -> None:
         if self._worker is not None and not self._worker.done():

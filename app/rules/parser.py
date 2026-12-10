@@ -644,11 +644,29 @@ def _strip_outcome(text: str) -> str:
     for phrase in sorted(set(phrases), key=len, reverse=True):
         out = re.sub(re.escape(phrase), " ", out, flags=re.IGNORECASE)
 
-    # "then" introduces the outcome and belongs to it.
-    out = re.sub(r"then", " ", out, flags=re.IGNORECASE)
-    # "Once that matches" closes the outcome sentence.
-    out = re.sub(r"once that matches", " ", out, flags=re.IGNORECASE)
-    # "when three things come together" introduces a list; keep the marker.
-    out = re.sub(r"when", " ", out, flags=re.IGNORECASE)
-    out = re.sub(r"come together", " ", out, flags=re.IGNORECASE)
-    return re.sub(r"\s+", " ", out).strip(" ,.")
+    # The glue around the outcome belongs to it too. "hold it for the
+    # analysts" leaves "for the analysts" behind, and the outcome's
+    # commas leave stray connectives with nothing after them.
+    out = re.sub(r"for the analysts", " ", out, flags=re.IGNORECASE)
+    # "then" introduces the outcome; "once that matches" closes it; "when"
+    # and "come together" introduce the list of conditions.
+    out = re.sub(r"\bthen\b", " ", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bonce that matches\b", " ", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bwhen\b", " ", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bcome together\b", " ", out, flags=re.IGNORECASE)
+    # Drop the sentence end, so a dangling connective becomes visible.
+    out = re.sub(r"[.;]", " ", out)
+    # Collapse the empty comma slots the outcome leaves behind.
+    out = re.sub(r"(?:,\s*)+", ", ", out)
+    out = re.sub(r"\s*,\s*", ", ", out)
+    out = re.sub(r"\s+", " ", out)
+    # A connective with nothing after it is not a condition: the
+    # outcome was said after it, so the clause it joined is gone.
+    out = re.sub(r"(?:^|[,;])\s*(?:and|or)\s*$", "", out, flags=re.IGNORECASE)
+    out = re.sub(r"([,;])\s*(?:and|or)\s*(?=,)", r"\1", out, flags=re.IGNORECASE)
+    out = re.sub(r"\s*,\s*", ", ", out)
+    out = re.sub(r"\s+", " ", out)
+    out = re.sub(r"(?:^|[,;])\s*(?:and|or)\s*$", "", out, flags=re.IGNORECASE)
+    out = re.sub(r"\s*,\s*", ", ", out)
+    out = re.sub(r"\s+", " ", out)
+    return out.strip(" ,.;")

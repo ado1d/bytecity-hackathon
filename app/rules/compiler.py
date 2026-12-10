@@ -50,6 +50,8 @@ class CompiledRule:
     freeze: bool
     #: Whether to stop checking further rules.
     stop: bool
+    #: A disabled rule is skipped completely (Rule Language 1.2).
+    enabled: bool = True
     #: The keywords this rule reads.
     keywords: set[str] = field(default_factory=set)
     #: Where this rule came from: "deterministic", "llm" or "merged".
@@ -72,16 +74,40 @@ class CompiledRuleset:
     default_decision: str = "APPROVE"
     default_reason: str = "NONE"
 
+    def ordered_rules(self) -> list[CompiledRule]:
+        """The rules in evaluation order.
+
+        Priority first, lowest number first; ties are broken by id in
+        ascending code-point order (Rule Language 1.2).
+        """
+        return sorted(self.rules, key=lambda r: (r.priority, r.id))
+
     def read_set(self) -> set[str]:
         """Every keyword the *enabled* rules read.
 
-        This is what the response's ``facts`` object is limited to
-        (Problem Statement §8.2).
+        This is the set of facts the engine must compute: a rule cannot
+        be evaluated without them.
         """
         out: set[str] = set()
         for rule in self.rules:
+            if not rule.enabled:
+                continue
             out |= rule.keywords
         return out
+
+    def echo_set(self) -> set[str]:
+        """The keywords that go into the response's ``facts`` object.
+
+        Problem Statement §8.2: the facts object carries "every feature
+        and every built-in fact that an enabled rule of the live ruleset
+        reads" and says "Do not echo event.* fields". So the event fields
+        a rule reads are computed and used to evaluate it, but they are
+        not echoed back.
+
+        A disabled rule's facts are not echoed either, and neither are
+        the facts no enabled rule reads.
+        """
+        return {k for k in self.read_set() if not k.startswith("event.")}
 
 
 def _content_hash(ruleset: dict[str, Any]) -> str:
@@ -163,6 +189,7 @@ def compile_rule(
         reason=outcome.reason,
         freeze=outcome.freeze,
         stop=outcome.stop,
+        enabled=enabled,
         keywords=keywords,
         source="deterministic",
     )
@@ -196,13 +223,13 @@ def compile_ruleset(ruleset: dict[str, Any]) -> CompiledRuleset:
             compile_rule(rule_id, text, priority=priority, enabled=enabled)
         )
 
-    # Sort by priority, then keep the original order for equal priorities.
-    order = {id(raw): index for index, raw in enumerate(raw_rules)}
-    compiled.sort(key=lambda r: (r.priority, order.get(id(r), 0)))
+    # Priority first, lowest first; ties are broken by id in ascending
+    # code-point order (Rule Language 1.2).
+    compiled.sort(key=lambda r: (r.priority, r.id))
 
     return CompiledRuleset(
         version=version,
-        rules=[r for r in compiled if r.enabled],
+        rules=compiled,
         default_decision=str(default.get("decision", "APPROVE")),
         default_reason=str(default.get("reason", "NONE")),
     )

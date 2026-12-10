@@ -227,6 +227,11 @@ def compute_facts(
             out[keyword] = values[keyword]
         elif keyword in builtins:
             out[keyword] = builtins[keyword]
+        elif keyword.startswith("event."):
+            # An event field: read it off the event by its dotted path. A
+            # field the event does not have, or whose value is null, is
+            # missing (Rule Language 1.5).
+            out[keyword] = resolve_event_path(event, keyword)
         else:
             out[keyword] = None
     return out
