@@ -23,7 +23,8 @@ from .pipeline import (
     explain,
     run_rules,
 )
-from .rules.compiler import CompiledRuleset, compile_ruleset
+from .rules.cache import compile_cached
+from .rules.compiler import CompiledRuleset
 from .timeutil import dhaka_hour, parse_ts
 
 #: The event types the grader may send (Problem Statement 7.3).
@@ -99,7 +100,7 @@ class Night:
         a ruleset the parser can read costs no time at all.
         """
         self.raw_ruleset = ruleset
-        self.ruleset = compile_ruleset(ruleset)
+        self.ruleset = compile_cached(ruleset)
 
     async def install_ruleset_async(
         self, ruleset: dict[str, Any], use_llm: bool = True
@@ -110,10 +111,10 @@ class Night:
         free. The LLM is asked only for the rules the deterministic parse
         could not fully resolve, and its answer is merged leaf by leaf.
         """
-        from .rules.compiler import compile_ruleset_async
+        from .rules.cache import compile_cached_async
 
         self.raw_ruleset = ruleset
-        self.ruleset = await compile_ruleset_async(ruleset, use_llm=use_llm)
+        self.ruleset = await compile_cached_async(ruleset, use_llm=use_llm)
 
     def read_set(self) -> set[str]:
         """The keywords the live ruleset reads.
