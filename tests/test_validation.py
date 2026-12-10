@@ -336,3 +336,66 @@ def test_an_invalid_event_changes_no_state():
     assert status == 200
     assert body["decision"] == "APPROVE"
     assert body["balance_after"] == 4500
+
+
+# ------------------------------------------------------------ unknown account
+
+
+def _start_night(accounts: list[dict[str, Any]]) -> str:
+    """Open a night with the given accounts."""
+    ts = "2026-12-10T22:30:00+06:00"
+    event = {
+        "session_id": SESSION,
+        "seq": 1,
+        "type": "SESSION_START",
+        "ts": ts,
+        "received_at": ts,
+        "config": {"accounts": accounts, "hold_capacity_per_hour": 5},
+    }
+    assert _post(event)[0] == 200
+    return ts
+
+
+def test_a_money_event_on_an_unknown_account_is_rejected():
+    ts = _start_night([{"account_id": "A-1", "balance": 5000}])
+    event = {
+        "session_id": SESSION,
+        "seq": 2,
+        "type": "SALARY_CREDIT",
+        "ts": ts,
+        "received_at": ts,
+        "customer": _event()["customer"],
+        "account_id": "A-NOPE",
+        "amount": 100,
+        "source": "ACME",
+    }
+    status, body = _post(event)
+    assert status == 400
+    assert body == {"error": "UNKNOWN_ACCOUNT"}
+
+
+def test_an_internal_transfer_to_an_unknown_payee_is_rejected():
+    """The money would be debited and credited to nobody."""
+    ts = _start_night([{"account_id": "A-1", "balance": 5000}])
+    event = {
+        "session_id": SESSION,
+        "seq": 2,
+        "type": "TRANSFER",
+        "ts": ts,
+        "received_at": ts,
+        "customer": _event()["customer"],
+        "account_id": "A-1",
+        "amount": 100,
+        "rail": "INTERNAL",
+        "device_id": "D-1",
+        "geo": "Dhaka",
+        "counterparty": {
+            "account_id": "A-NOPE",
+            "bank": "Byte City Bank",
+            "name": "Someone",
+            "first_seen": None,
+        },
+    }
+    status, body = _post(event)
+    assert status == 400
+    assert body == {"error": "UNKNOWN_ACCOUNT"}

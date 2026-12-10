@@ -362,7 +362,13 @@ class Night:
         return 200, _dump(body)
 
     def _internal_payee(self, event: dict[str, Any]) -> str | None:
-        """The receiving A- account of an INTERNAL transfer, if any."""
+        """The receiving A- account of an INTERNAL transfer, if any.
+
+        An INTERNAL transfer whose payee is not one of our accounts is
+        an unknown account (Problem Statement 8.4), not a transfer to
+        somebody outside the bank: the money would be debited and never
+        credited to anybody.
+        """
         if event.get("type") != "TRANSFER":
             return None
         if event.get("rail") != "INTERNAL":
@@ -373,7 +379,7 @@ class Night:
         payee = counterparty.get("account_id")
         if isinstance(payee, str) and payee in self.ledger.balances:
             return payee
-        return None
+        raise ApiError(UNKNOWN_ACCOUNT)
 
     def _dhaka_hour(self, event: dict[str, Any]) -> int:
         moment = parse_ts(event.get("ts"))
