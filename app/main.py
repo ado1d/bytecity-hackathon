@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse
 
 from .errors import ApiError, MALFORMED_JSON, UNKNOWN_SESSION
 from .session import DEFAULT_GAP_TIMEOUT_MS, SessionRegistry
+from .validate import validate_event
 
 logging.basicConfig(
     level=os.environ.get("LOG_LEVEL", "info").upper(),
@@ -52,6 +53,14 @@ async def decide(request: Request) -> Response:
 
     if not isinstance(event, dict):
         return _error_response(ApiError(MALFORMED_JSON))
+
+    # The event is checked before anything else happens, so an invalid
+    # event changes no state and does not take its seq turn
+    # (Problem Statement 8.4).
+    try:
+        validate_event(event)
+    except ApiError as exc:
+        return _error_response(exc)
 
     session_id = event.get("session_id")
     seq = event.get("seq")
