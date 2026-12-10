@@ -399,3 +399,107 @@ def test_an_internal_transfer_to_an_unknown_payee_is_rejected():
     status, body = _post(event)
     assert status == 400
     assert body == {"error": "UNKNOWN_ACCOUNT"}
+
+
+# ---------------------------------------------------- a broken ruleset is safe
+
+
+def test_a_malformed_ruleset_does_not_poison_the_night():
+    """A ruleset the desk got wrong must not fail the night.
+
+    The parser cannot fail: a rule it cannot read becomes one leaf that
+    reads as missing, and that leaf never fires. So the night keeps the
+    ruleset it had and answers the events that follow.
+    """
+    ts = _start_night([{"account_id": "A-1", "balance": 5000}])
+
+    broken = {
+        "session_id": SESSION,
+        "seq": 2,
+        "type": "RULES_UPDATE",
+        "ts": ts,
+        "received_at": ts,
+        "rules": {"version": "Y", "rules": ["not a rule", 42, None]},
+    }
+    assert _post(broken)[0] == 200
+
+    empty = {
+        "session_id": SESSION,
+        "seq": 3,
+        "type": "RULES_UPDATE",
+        "ts": ts,
+        "received_at": ts,
+        "rules": {"version": "Z", "rules": []},
+    }
+    assert _post(empty)[0] == 200
+
+    # The night is still alive and still moves the money.
+    money = {
+        "session_id": SESSION,
+        "seq": 4,
+        "type": "SALARY_CREDIT",
+        "ts": ts,
+        "received_at": ts,
+        "customer": _event()["customer"],
+        "account_id": "A-1",
+        "amount": 100,
+        "source": "ACME",
+    }
+    status, body = _post(money)
+    assert status == 200
+    assert body["decision"] == "APPROVE"
+    assert body["balance_after"] == 5100
+
+
+def test_a_rule_the_desk_wrote_nonsense_is_never_fired():
+    """A rule the parser cannot read is one leaf that reads as missing."""
+    ts = _start_night([{"account_id": "A-1", "balance": 5000}])
+
+    rules = {
+        "session_id": SESSION,
+        "seq": 2,
+        "type": "RULES_UPDATE",
+        "ts": ts,
+        "received_at": ts,
+        "rules": {
+            "version": "R-1",
+            "rules": [
+                {
+                    "id": "R-NONSENSE",
+                    "priority": 10,
+                    "enabled": True,
+                    "text": (
+                        "If the wibble of the frobnicator is zorky, "
+                        "HOLD the transfer and freeze the account."
+                    ),
+                }
+            ],
+        },
+    }
+    assert _post(rules)[0] == 200
+
+    # The rule cannot fire, so the transfer is approved normally.
+    transfer = {
+        "session_id": SESSION,
+        "seq": 3,
+        "type": "TRANSFER",
+        "ts": ts,
+        "received_at": ts,
+        "customer": _event()["customer"],
+        "account_id": "A-1",
+        "amount": 100,
+        "rail": "NPSB",
+        "device_id": "D-1",
+        "geo": "Dhaka",
+        "counterparty": {
+            "account_id": "X-1",
+            "bank": "Eastern Bank",
+            "name": "Someone",
+            "first_seen": None,
+        },
+    }
+    status, body = _post(transfer)
+    assert status == 200
+    assert body["decision"] == "APPROVE"
+    assert body["matched_rules"] == []
+    assert body["actions"] == []

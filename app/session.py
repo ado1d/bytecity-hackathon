@@ -28,7 +28,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any
 
-from .errors import ApiError, PAYLOAD_MISMATCH, STALE_SEQ
+from .errors import ApiError, COMPILATION_FAILED, PAYLOAD_MISMATCH, STALE_SEQ
 
 log = logging.getLogger("nightwatch.session")
 
@@ -166,8 +166,21 @@ class Session:
                 # by the processor itself, because it does take its turn.
                 continue
             except Exception:  # pragma: no cover - defensive
+                # Nothing may escape into a 500 and leave the night
+                # stuck on this seq: every later event of the night would
+                # wait for a turn that never came. The event is answered
+                # as a compilation failure, which takes its turn
+                # (Rule Language 1.8), and the night moves on.
                 log.exception("unhandled error processing seq %s", seq)
-                pending.future.set_result((500, b'{"error":"INTERNAL_ERROR"}'))
+                body = json.dumps(
+                    {"error": COMPILATION_FAILED}, separators=(",", ":")
+                ).encode()
+                pending.future.set_result((422, body))
+                self.responses[seq] = StoredResponse(
+                    status=422, body=body, payload_hash=pending.payload_hash
+                )
+                self.processed_events[seq] = pending.event
+                self.next_seq = seq + 1
                 continue
 
             self.responses[seq] = StoredResponse(

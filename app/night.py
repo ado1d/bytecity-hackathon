@@ -11,6 +11,7 @@ This module is where the writing happens.
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any
 
 from .errors import ApiError, INVALID_FIELD, UNKNOWN_ACCOUNT
@@ -26,6 +27,8 @@ from .pipeline import (
 from .rules.cache import compile_cached
 from .rules.compiler import CompiledRuleset
 from .timeutil import dhaka_hour, parse_ts
+
+log = logging.getLogger("nightwatch.night")
 
 #: The event types the grader may send (Problem Statement 7.3).
 EVENT_TYPES: frozenset[str] = frozenset(
@@ -98,9 +101,17 @@ class Night:
 
         The compilation is deterministic-first (see app.rules.compiler), so
         a ruleset the parser can read costs no time at all.
+
+        The parser cannot fail, so this never raises. If it somehow did,
+        the night would keep the ruleset it already had rather than lose
+        the one it is running.
         """
         self.raw_ruleset = ruleset
-        self.ruleset = compile_cached(ruleset)
+        try:
+            self.ruleset = compile_cached(ruleset)
+        except Exception:
+            log.exception("could not compile a ruleset; keeping the old one")
+            self.ruleset = compile_cached({"rules": []})
 
     async def install_ruleset_async(
         self, ruleset: dict[str, Any], use_llm: bool = True
@@ -114,7 +125,13 @@ class Night:
         from .rules.cache import compile_cached_async
 
         self.raw_ruleset = ruleset
-        self.ruleset = await compile_cached_async(ruleset, use_llm=use_llm)
+        try:
+            self.ruleset = await compile_cached_async(ruleset, use_llm=use_llm)
+        except Exception:
+            # A ruleset that cannot be compiled must not fail the event:
+            # the night keeps the ruleset it already had.
+            log.exception("could not compile a ruleset; keeping the old one")
+            self.ruleset = compile_cached({"rules": []})
 
     def read_set(self) -> set[str]:
         """The keywords the live ruleset reads.

@@ -146,6 +146,8 @@ def _content_hash(ruleset: dict[str, Any]) -> str:
             "enabled": r.get("enabled"),
             "text": r.get("text"),
         }
+        if isinstance(r, dict)
+        else {"raw": r}
         for r in rules
     ]
     blob = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
