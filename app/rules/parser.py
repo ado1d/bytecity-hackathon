@@ -300,11 +300,96 @@ def _value_after(text: str, index: int) -> Any:
 # ------------------------------------------------------------ tree building
 
 
+def _is_word_start(body: str, index: int) -> bool:
+    """Whether a position starts a word (not the tail of one)."""
+    if index == 0:
+        return True
+    return not (body[index - 1].isalnum() or body[index - 1] == "_")
+
+
+def _find_top_level_separators(body: str) -> list[tuple[int, str]]:
+    """Find the depth-0 bare "and" / "or" that separate clauses.
+
+    An "or" that belongs to an "either ... or ..." phrase, and an "and"
+    that belongs to a "both ... and ..." phrase, are *part* of the marker
+    rather than separators between clauses. The spec says the desk never
+    writes a bare "A and B or C", so a marker always pairs with the
+    connective that follows it.
+
+    Returns a list of (position, connective) pairs, in order.
+    """
+    lowered = body.lower()
+    positions: list[tuple[int, str]] = []
+    # The markers that are still waiting for their connective.
+    pending: list[str] = []
+    depth = 0
+    index = 0
+
+    while index < len(body):
+        char = body[index]
+        if char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth = max(0, depth - 1)
+        elif depth == 0:
+            if lowered.startswith("either ", index) and _is_word_start(body, index):
+                pending.append("either")
+                index += len("either ")
+                continue
+            if lowered.startswith("both ", index) and _is_word_start(body, index):
+                pending.append("both")
+                index += len("both ")
+                continue
+            if lowered.startswith(" or ", index):
+                if pending:
+                    # The connective belongs to the marker that opened it.
+                    pending.pop()
+                else:
+                    positions.append((index, "or"))
+                index += len(" or ")
+                continue
+            if lowered.startswith(" and ", index):
+                if pending:
+                    pending.pop()
+                else:
+                    positions.append((index, "and"))
+                index += len(" and ")
+                continue
+        index += 1
+
+    return positions
+
+
+def _split_at(text: str, connective: str) -> list[str]:
+    """Split ``text`` at its depth-0 occurrences of a connective.
+
+    The split respects the markers: the "or" of an "either ... or ..." is
+    not a separator, so it never splits the text in two.
+    """
+    masked = mask_operators(text)
+    body = masked.masked
+    positions = [
+        pos for pos, name in _find_top_level_separators(body) if name == connective
+    ]
+    if not positions:
+        return [text]
+
+    parts: list[str] = []
+    previous = 0
+    for pos in positions:
+        parts.append(masked.restore(body[previous:pos]))
+        previous = pos + len(connective) + 2
+    parts.append(masked.restore(body[previous:]))
+    return [p.strip() for p in parts if p.strip()]
+
+
 def _split_clause(text: str) -> tuple[str, str]:
     """Split a clause into its left part and the connective that follows.
 
-    The connectives are tried in precedence order: the explicit markers bind
-    tightest, then list markers, then a bare "or", then a bare "and".
+    The connectives are tried in precedence order. A bare "and" binds
+    looser than a bare "or", so it is the top-level separator; the
+    explicit markers bind tightest, so they are looked for last, inside
+    whatever the looser split left behind.
     """
     masked = mask_operators(text)
 
@@ -316,23 +401,38 @@ def _split_clause(text: str) -> tuple[str, str]:
     if kind is not None:
         return f"list:{kind}", rest
 
-    # 2. explicit markers: "either A or B", "both A and B"
+    # 2. a bare "and" or "or" at the top level. The loosest one present
+    #    is the separator, because a looser connective sits higher in the
+    #    tree and a tighter one is grouped deeper.
+    separators = _find_top_level_separators(masked.masked)
+    if separators:
+        for connective in ("and", "or"):
+            if any(name == connective for _pos, name in separators):
+                return connective, text
+
+    # 3. explicit markers: "either A or B", "both A and B"
+    #    The marker may sit at the very start of the clause, so its
+    #    presence is checked rather than the number of parts a split
+    #    would give.
     for marker in ("either", "both"):
-        parts = split_on_top_level(masked.masked, marker)
-        if len(parts) > 1:
+        if _has_marker(masked.masked, marker):
             return marker, text
 
-    # 3. a bare "or"
-    parts = split_on_top_level(masked.masked, " or ")
-    if len(parts) > 1:
-        return "or", text
-
-    # 4. a bare "and"
-    parts = split_on_top_level(masked.masked, " and ")
-    if len(parts) > 1:
-        return "and", text
-
     return "", text
+
+
+def _has_marker(body: str, marker: str) -> bool:
+    """Whether the text carries the marker at the start of a word."""
+    lowered = body.lower()
+    index = lowered.find(marker)
+    while index != -1:
+        after = index + len(marker)
+        if _is_word_start(body, index) and (
+            after >= len(body) or not (body[after].isalnum() or body[after] == "_")
+        ):
+            return True
+        index = lowered.find(marker, index + 1)
+    return False
 
 
 def _flatten_all(trees: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -380,11 +480,11 @@ def _build_group(text: str, connective: str) -> dict[str, Any]:
     if connective == "either":
         # "either A or B" -> any[A, B]
         body = _after_marker(text, "either")
-        parts = split_on_top_level(body, " or ")
+        parts = _split_at(body, "or")
         return {"any": [_build_tree(p) for p in parts] if parts else []}
     if connective == "both":
         body = _after_marker(text, "both")
-        parts = split_on_top_level(body, " and ")
+        parts = _split_at(body, "and")
         return {"all": _flatten_all([_build_tree(p) for p in parts]) if parts else []}
     if connective.startswith("list:"):
         kind = connective.split(":", 1)[1]
@@ -400,10 +500,10 @@ def _build_group(text: str, connective: str) -> dict[str, Any]:
         # "N things:" -- N conditions that all hold.
         return {"all": _flatten_all(trees)}
     if connective == "or":
-        parts = split_on_top_level(text, " or ")
+        parts = _split_at(text, "or")
         return {"any": [_build_tree(p) for p in parts]}
     if connective == "and":
-        parts = split_on_top_level(text, " and ")
+        parts = _split_at(text, "and")
         return {"all": _flatten_all([_build_tree(p) for p in parts])}
     return _build_tree(text)
 

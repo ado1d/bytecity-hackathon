@@ -28,8 +28,13 @@ DECISION_PHRASES: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 #: Reason code -> the phrases that say it.
+#:
+#: The reason is said with an article ("as an account takeover"), but the
+#: desk may drop it ("as account takeover"). Both are the same outcome, so
+#: both are listed -- otherwise the article-less form would leave "account"
+#: behind and the leftover text would be read as a condition.
 REASON_PHRASES: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("ACCOUNT_TAKEOVER", ("as an account takeover",)),
+    ("ACCOUNT_TAKEOVER", ("as an account takeover", "as account takeover")),
     ("MULE_ACTIVITY", ("as mule activity",)),
     ("SOCIAL_ENGINEERING_SCAM", ("as a social engineering scam",)),
     ("CARD_TESTING", ("as card testing",)),

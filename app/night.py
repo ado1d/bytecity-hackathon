@@ -101,6 +101,20 @@ class Night:
         self.raw_ruleset = ruleset
         self.ruleset = compile_ruleset(ruleset)
 
+    async def install_ruleset_async(
+        self, ruleset: dict[str, Any], use_llm: bool = True
+    ) -> None:
+        """Compile and install a new ruleset, using the LLM where it helps.
+
+        The deterministic parse is tried first, because it is exact and
+        free. The LLM is asked only for the rules the deterministic parse
+        could not fully resolve, and its answer is merged leaf by leaf.
+        """
+        from .rules.compiler import compile_ruleset_async
+
+        self.raw_ruleset = ruleset
+        self.ruleset = await compile_ruleset_async(ruleset, use_llm=use_llm)
+
     def read_set(self) -> set[str]:
         """The keywords the live ruleset reads.
 
@@ -141,6 +155,23 @@ class Night:
         status, body = self._decide(event, seq)
         self.history.append(event)
         return status, body
+
+    async def decide_async(
+        self, event: dict[str, Any], seq: int, use_llm: bool = True
+    ) -> tuple[int, bytes]:
+        """Handle one event, allowing the LLM to help compile a ruleset.
+
+        Only a RULES_UPDATE can need the LLM, and only when the
+        deterministic parse could not read a rule. Everything else is
+        answered exactly as :meth:`decide` answers it.
+        """
+        if event.get("type") == "RULES_UPDATE":
+            rules = event.get("rules")
+            if isinstance(rules, dict):
+                await self.install_ruleset_async(rules, use_llm=use_llm)
+                self.history.append(event)
+                return 200, _ack()
+        return self.decide(event, seq)
 
     def _decide(self, event: dict[str, Any], seq: int) -> tuple[int, bytes]:
         """The dispatch itself, without touching the history."""

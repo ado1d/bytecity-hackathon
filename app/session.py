@@ -278,7 +278,9 @@ class Session:
                 self.night.start(config)
             status, body = self.night.decide(event, seq)
         else:
-            status, body = self.night.decide(event, seq)
+            # The async path lets a ruleset use the LLM fallback when the
+            # deterministic parse could not read one of its rules.
+            status, body = await self.night.decide_async(event, seq)
 
         # The night records the event in its own history once it has been
         # answered (app.night.Night.decide). A rejected event (400) never
