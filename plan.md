@@ -155,7 +155,7 @@ The five key phrasings are the danger zone — **"the same customer"**
 
 ### LLM fallback
 
-- Model **`gpt-4o-mini`**, `response_format={"type":"json_schema", ... "strict": true}`,
+- Model **`gpt-5.4-mini-2026-03-17`**, `response_format={"type":"json_schema", ... "strict": true}`,
   `temperature=0`, hard **timeout 3.5–5s** (on timeout → degrade, never hang).
 - Inject the **complete** keyword table verbatim as the allow-list.
 - Schema: `condition` = `anyOf` of leaf / `all` / `any` / `not`, each with
@@ -341,7 +341,7 @@ bytecity-night-watch/
       splitter.py            # mask-protected top-level splitter
       parser.py              # recursive descent -> condition tree
       outcome.py             # decision / reason / freeze / stop extraction
-      llm.py                 # gpt-4o-mini call + strict JSON schema
+      llm.py                 # gpt-5.4-mini call + strict JSON schema
       validate.py            # never-throwing validator
       compiler.py            # cache -> deterministic -> LLM -> arbitrate
       cache.py               # ruleset-content-hash -> compiled rules

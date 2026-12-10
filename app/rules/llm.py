@@ -25,12 +25,17 @@ from ..keywords import ALL_FACT_KEYWORDS, DECISIONS, REASON_CODES
 
 log = logging.getLogger("nightwatch.rules.llm")
 
-#: The model. gpt-4o-mini is the cheapest that still does structured
-#: outputs reliably, and this task is mechanical JSON extraction.
-MODEL = os.environ.get("OPENAI_MODEL", "gpt-4o-mini")
+#: The model. It only ever reads rules the deterministic parser could not
+#: resolve, and the whole task is mechanical JSON extraction, so what it
+#: has to do well is answer in strict JSON schema.
+MODEL = os.environ.get("OPENAI_MODEL", "gpt-5.4-mini-2026-03-17")
 
-#: The hard cap on the LLM call. The whole request budget is 8 seconds.
-TIMEOUT_SECONDS = float(os.environ.get("OPENAI_TIMEOUT_SECONDS", "3.5"))
+#: The hard cap on the LLM call. The whole request budget is 8 seconds:
+#: a gap wait of 1.5s, this call, and 0.5s of processing. Measured latency
+#: for this model is 1.6s to 3.4s, so the cap sits a little above the
+#: worst case -- a call that runs over it degrades to the deterministic
+#: parse rather than failing the event.
+TIMEOUT_SECONDS = float(os.environ.get("OPENAI_TIMEOUT_SECONDS", "4.5"))
 
 #: The keyword allow-list, as a sorted list for the prompt.
 _KEYWORD_LIST = "\n".join(sorted(ALL_FACT_KEYWORDS))
@@ -49,7 +54,10 @@ SCHEMA: dict[str, Any] = {
             "then": {
                 "type": "object",
                 "additionalProperties": False,
-                "required": ["decision", "reason"],
+                # Strict JSON schema wants every property listed in
+                # "required", so "freeze" is required too and the model
+                # says false when the rule does not freeze.
+                "required": ["decision", "reason", "freeze"],
                 "properties": {
                     "decision": {"type": "string", "enum": sorted(DECISIONS)},
                     "reason": {"type": "string", "enum": sorted(REASON_CODES)},
@@ -80,7 +88,27 @@ SCHEMA: dict[str, Any] = {
                             "is_missing",
                         ],
                     },
-                    "value": {},
+                    # The value can be a number, a boolean, a string or a
+                    # list, so it is typed as any of them rather than left
+                    # untyped: strict JSON schema wants a type on every
+                    # property.
+                    "value": {
+                        "anyOf": [
+                            {"type": "number"},
+                            {"type": "boolean"},
+                            {"type": "string"},
+                            {
+                                "type": "array",
+                                "items": {
+                                    "anyOf": [
+                                        {"type": "number"},
+                                        {"type": "boolean"},
+                                        {"type": "string"},
+                                    ]
+                                },
+                            },
+                        ]
+                    },
                 },
             },
             "condition": {
