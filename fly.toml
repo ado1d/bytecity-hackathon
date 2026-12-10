@@ -35,7 +35,9 @@ primary_region = "syd"
 
 [checks]
   [checks.health]
+    type = "http"
     grace_period = "10s"
     interval = "15s"
     method = "GET"
+    path = "/health"
     timeout = "3s"
