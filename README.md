@@ -205,6 +205,8 @@ curl -s http://127.0.0.1:8080/health
 | `test_replay_night0.py` | the sample night replays to the expected answers |
 | `test_llm_fallback.py` | the LLM fallback never makes things worse |
 | `test_cache.py` | a repeated ruleset is compiled once |
+| `test_validation.py` | every error code, and that an invalid event takes no seq turn |
+| `test_concurrency.py` | many events at once, many nights at once, and the money race |
 
 `test_replay_night0.py` is the end-to-end ground truth: it replays the
 organiser's Night 0 against the service and compares every graded field
@@ -213,6 +215,18 @@ of every response.
 ## Deploying
 
 The service runs on Fly.io, one machine, always on.
+
+```bash
+flyctl auth login
+bash deploy.sh
+```
+
+`deploy.sh` creates the app if it is not there, sets the OpenAI key as a
+secret, deploys, waits for the machine to be healthy, and then replays
+Night 0 against the public URL and compares every graded field of every
+response. If the replay does not match, the script fails.
+
+By hand, the same thing is:
 
 ```bash
 flyctl auth login
